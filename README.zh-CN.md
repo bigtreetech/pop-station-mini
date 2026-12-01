@@ -27,6 +27,6 @@
 
 ## 3D 打印文件
 
-[下载 3MF](popstation_mini_printout.3mf) · [下载 STL](popstation_mini_printout.stl)
+[下载 3MF](print-files/popstation_mini_printout.3mf) · [下载 STL](print-files/popstation_mini_printout.stl)
 
 [PopStation mini 产品说明](https://neo.bttwiki.com/zh/docs/more-series/pop-module/popstation-mini/) · [源码和构建](source/README.zh-CN.md)

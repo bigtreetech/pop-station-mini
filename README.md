@@ -27,6 +27,6 @@ The app uses your system language by default. You can switch languages in the wi
 
 ## 3D print files
 
-[Download 3MF](popstation_mini_printout.3mf) · [Download STL](popstation_mini_printout.stl)
+[Download 3MF](print-files/popstation_mini_printout.3mf) · [Download STL](print-files/popstation_mini_printout.stl)
 
 [PopStation mini product guide](https://neo.bttwiki.com/en/docs/more-series/pop-module/popstation-mini/) · [Build from source](source/README.md)
