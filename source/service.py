@@ -30,6 +30,7 @@ class PersistenceOption:
     backup_sha256: str
     marker_identity: str
     ownership_verified: bool
+    was_enabled_before_apply: bool
 
 
 @dataclass(frozen=True)
@@ -189,14 +190,12 @@ def check_persistence(device, current, data=None):
         original = matching_backup(device, current, data)
         if original is None:
             return message("设备备份与当前设置不匹配。", "The printer backup does not match the current settings.")
-        if original.debug:
-            return message("应用前已开启文件持久化。", "File persistence was already on before applying.")
         marker = device.read_persistence_marker()
         if marker is None:
             return message("无法确认 /oem/.debug 是可删除的空文件。",
                            "Could not confirm that /oem/.debug is a removable empty file.")
         identity, owned = marker
-        return PersistenceOption(sha(data), identity, owned)
+        return PersistenceOption(sha(data), identity, owned, original.debug)
     except (OSError, EOFError, SetupError, ValueError):
         # Checking the extra restore option should not prevent reading the feeder values.
         return message("无法核对持久化状态。请重新检查设备设置。",
@@ -225,7 +224,7 @@ def reboot_and_verify(device, before, source, config, debug, lengths, *, include
 
 def restore_backup(device, current, backup, progress, *, reconnect=None, expected_backup=None, remove_marker=None):
     source, config, lengths = backup.source, backup.config, backup.lengths
-    debug = backup.debug or (current.debug and remove_marker is None)
+    debug = (backup.debug or current.debug) if remove_marker is None else False
     debug_retained = debug and not backup.debug
     if (current.source, current.config, current.lengths, current.debug) == (source, config, lengths, debug):
         return debug_retained, False
@@ -242,8 +241,7 @@ def restore_backup(device, current, backup, progress, *, reconnect=None, expecte
 
 def marker_note(debug_retained, disable_persistence):
     if disable_persistence:
-        return message("文件修改持久化已关闭，与应用前一致。",
-                       "File persistence is off, matching its state before applying.")
+        return message("已按选择关闭文件持久化。", "File persistence is off as requested.")
     if debug_retained:
         return message("文件修改持久化仍开启（应用前关闭）。",
                        "File persistence remains on. It was off before applying.")
@@ -349,7 +347,7 @@ def restore(device, progress, *, reconnect=None, profiles=None, disable_persiste
                                 message("原送料设置已恢复", "Original feeder settings restored"),
                                 can_apply=can_apply, apply_blocker=apply_blocker,
                                 disable_persistence=disable_persistence)
-    verified = replace(backup, debug=backup.debug or debug_retained)
+    verified = replace(backup, debug=not disable_persistence and (backup.debug or debug_retained))
     return with_persistence_check(report, device, verified, plan.device_backup or b"")
 
 

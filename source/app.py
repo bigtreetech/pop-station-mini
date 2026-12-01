@@ -441,9 +441,12 @@ class App:
             if option is None:
                 hint = self.persistence_blocker or message("请重新检查设备设置。", "Recheck the device settings.")
             else:
-                hint = message("关闭后，U1 重启时可能无法保留其他手动文件修改。",
-                               "Turning this off may discard other manual file changes when the U1 restarts.")
-                if not option.ownership_verified:
+                hint = message("关闭后，U1 重启时可能丢失依赖持久化的文件修改。",
+                               "Turning this off may discard persistent file changes when the U1 restarts.")
+                if option.was_enabled_before_apply:
+                    hint = message("备份记录显示，应用前文件持久化已开启。\n{}",
+                                   "The backup records file persistence as already on before applying.\n{}", hint)
+                elif not option.ownership_verified:
                     hint = message("当前 .debug 的来源未记录。\n{}", "The origin of .debug is unknown.\n{}", hint)
             self.persistence_hint.configure(text=render(hint, self.language))
             self.persistence_check.state(["!disabled"] if can_operate and option is not None else ["disabled"])

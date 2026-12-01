@@ -269,15 +269,19 @@ class FlowTests(unittest.TestCase):
         self.assertFalse(self.device.read().debug)
         self.assertIsNone(prepare_restore(self.device).persistence_option)
 
-    def test_restore_does_not_offer_to_remove_a_preexisting_marker(self):
+    def test_restore_can_remove_a_preexisting_marker_when_selected(self):
         self.device.snapshot = replace(self.device.read(), debug=True)
         self.apply()
         report = inspect_report(self.device, self.device.profiles)
-        self.assertIn("already on before applying", report.persistence_blocker.render("en"))
-        self.assertIsNone(prepare_restore(self.device).persistence_option)
-        with patch.object(self.device, "commit") as commit, self.assertRaises(SetupError):
-            restore(self.device, self.progress, disable_persistence=True)
-        commit.assert_not_called()
+        self.assertTrue(report.persistence_option.was_enabled_before_apply)
+        self.assertIsNone(report.persistence_blocker)
+
+        restored = restore(self.device, self.progress, disable_persistence=True,
+                           expected_persistence=report.persistence_option)
+        self.assertEqual(restored.readings, ("1500 mm", "950 mm", "950 mm"))
+        self.assertIn("File persistence is off as requested", restored.render("en"))
+        self.assertIsNone(restored.persistence_option)
+        self.assertFalse(self.device.read().debug)
 
     def test_existing_device_backup_can_opt_in_without_marker_ownership_evidence(self):
         self.apply()
