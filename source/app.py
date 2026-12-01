@@ -85,6 +85,7 @@ class App:
         self.messages = queue.Queue()
         self.device = None
         self.persistence_option = None
+        self.persistence_blocker = None
         self.disable_persistence = tk.BooleanVar(root, value=False)
         self.apply_blocker = RECHECK_BEFORE_APPLY
         self.busy = False
@@ -197,7 +198,8 @@ class App:
         self.persistence_check = ttk.Checkbutton(self.persistence_controls, variable=self.disable_persistence)
         self.persistence_check.pack(anchor="w")
         self.labels.append((self.persistence_check,
-                            message("恢复时同时关闭文件修改持久化", "Also turn off file persistence when restoring")))
+                            message("恢复时删除 .debug（关闭文件持久化）",
+                                    "Remove .debug when restoring (turn off file persistence)")))
         self.persistence_hint = ttk.Label(self.persistence_controls, style="Hint.TLabel", justify="left",
                                           wraplength=500)
         self.persistence_hint.pack(fill="x", pady=(3, 0))
@@ -434,15 +436,17 @@ class App:
         self.apply_button.state(["!disabled"] if can_apply else ["disabled"])
         for entry in self.setting_entries:
             entry.state(["!disabled"] if can_apply else ["disabled"])
-        if self.device is not None and self.persistence_option is not None:
-            warning = message("关闭后，U1 重启时可能无法保留其他手动文件修改。",
-                              "Turning this off may discard other manual file changes when the U1 restarts.")
-            if not self.persistence_option.ownership_verified:
-                warning = message("旧备份显示应用前已关闭，当前标记的来源未记录。\n{}",
-                                  "The old backup shows persistence was off. The current marker's origin is unknown.\n{}",
-                                  warning)
-            self.persistence_hint.configure(text=render(warning, self.language))
-            self.persistence_check.state(["!disabled"] if can_operate else ["disabled"])
+        if self.device is not None:
+            option = self.persistence_option
+            if option is None:
+                hint = self.persistence_blocker or message("请重新检查设备设置。", "Recheck the device settings.")
+            else:
+                hint = message("关闭后，U1 重启时可能无法保留其他手动文件修改。",
+                               "Turning this off may discard other manual file changes when the U1 restarts.")
+                if not option.ownership_verified:
+                    hint = message("当前 .debug 的来源未记录。\n{}", "The origin of .debug is unknown.\n{}", hint)
+            self.persistence_hint.configure(text=render(hint, self.language))
+            self.persistence_check.state(["!disabled"] if can_operate and option is not None else ["disabled"])
             self.persistence_controls.pack(fill="x", pady=(9, 0))
         else:
             self.persistence_controls.pack_forget()
@@ -530,6 +534,7 @@ class App:
     def close_connection(self):
         self.apply_blocker = RECHECK_BEFORE_APPLY
         self.persistence_option = None
+        self.persistence_blocker = None
         self.disable_persistence.set(False)
         if self.device is not None:
             device, self.device = self.device, None
@@ -716,6 +721,7 @@ class App:
             elif kind == "error":
                 action, feedback, details = value
                 self.persistence_option = None
+                self.persistence_blocker = None
                 if action == "apply":
                     self.apply_blocker = RECHECK_BEFORE_APPLY
                 self.set_status(ACTION_FAILURE[action], "error")
@@ -729,11 +735,13 @@ class App:
                     continue
                 self.apply_blocker = RECHECK_BEFORE_APPLY
                 self.persistence_option = None
+                self.persistence_blocker = None
                 feedback, details = value
                 self.set_status(message("验证待完成", "Verification pending"), "notice")
                 self.show(feedback, details=details)
             elif kind == "done":
                 self.persistence_option = value.persistence_option if self.device is not None else None
+                self.persistence_blocker = value.persistence_blocker if self.device is not None else None
                 if value.can_apply is not None and self.device is not None:
                     self.apply_blocker = None if value.can_apply else value.apply_blocker or RECHECK_BEFORE_APPLY
                 self.refresh_controls()

@@ -272,6 +272,8 @@ class FlowTests(unittest.TestCase):
     def test_restore_does_not_offer_to_remove_a_preexisting_marker(self):
         self.device.snapshot = replace(self.device.read(), debug=True)
         self.apply()
+        report = inspect_report(self.device, self.device.profiles)
+        self.assertIn("already on before applying", report.persistence_blocker.render("en"))
         self.assertIsNone(prepare_restore(self.device).persistence_option)
         with patch.object(self.device, "commit") as commit, self.assertRaises(SetupError):
             restore(self.device, self.progress, disable_persistence=True)
@@ -285,6 +287,22 @@ class FlowTests(unittest.TestCase):
         report = restore(self.device, self.progress, disable_persistence=True, expected_persistence=old_option)
         self.assertIsNone(report.persistence_option)
         self.assertFalse(self.device.read().debug)
+
+    def test_inspection_explains_why_persistence_removal_is_unavailable(self):
+        report = inspect_report(self.device, self.device.profiles)
+        self.assertIsNone(report.persistence_option)
+        self.assertIn("already off", report.persistence_blocker.render("en"))
+        self.device.snapshot = replace(self.device.read(), debug=True)
+        report = inspect_report(self.device, self.device.profiles)
+        self.assertIsNone(report.persistence_option)
+        self.assertIn("no settings backup", report.persistence_blocker.render("en"))
+
+        self.device = Demo()
+        self.apply()
+        with patch.object(self.device, "read_persistence_marker", return_value=None):
+            report = inspect_report(self.device, self.device.profiles)
+        self.assertIsNone(report.persistence_option)
+        self.assertIn("removable empty file", report.persistence_blocker.render("en"))
 
     def test_restore_rejects_changes_since_the_inline_option_was_shown(self):
         for field in ("backup", "marker_identity"):

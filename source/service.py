@@ -42,6 +42,7 @@ class Report:
     can_apply: bool | None = None
     apply_blocker: Message | None = None
     persistence_option: PersistenceOption | None = None
+    persistence_blocker: Message | None = None
 
     def as_message(self):
         rows = [self.title]
@@ -177,22 +178,36 @@ def matching_backup(device, current, data):
     return None
 
 
-def available_persistence_option(device, current, data=None):
+def check_persistence(device, current, data=None):
     if not current.debug:
-        return None
+        return message("文件持久化已关闭。", "File persistence is already off.")
     try:
         if data is None:
             data = device.read_backup()
-        original = matching_backup(device, current, data) if data else None
-        if original is not None and not original.debug:
-            marker = device.read_persistence_marker()
-            if marker:
-                identity, owned = marker
-                return PersistenceOption(sha(data), identity, owned)
+        if not data:
+            return message("设备上没有设置备份。", "There is no settings backup on the printer.")
+        original = matching_backup(device, current, data)
+        if original is None:
+            return message("设备备份与当前设置不匹配。", "The printer backup does not match the current settings.")
+        if original.debug:
+            return message("应用前已开启文件持久化。", "File persistence was already on before applying.")
+        marker = device.read_persistence_marker()
+        if marker is None:
+            return message("无法确认 /oem/.debug 是可删除的空文件。",
+                           "Could not confirm that /oem/.debug is a removable empty file.")
+        identity, owned = marker
+        return PersistenceOption(sha(data), identity, owned)
     except (OSError, EOFError, SetupError, ValueError):
         # Checking the extra restore option should not prevent reading the feeder values.
-        pass
-    return None
+        return message("无法核对持久化状态。请重新检查设备设置。",
+                       "Could not verify file persistence. Recheck the device settings.")
+
+
+def with_persistence_check(report, device, current, data=None):
+    result = check_persistence(device, current, data)
+    if isinstance(result, PersistenceOption):
+        return replace(report, persistence_option=result)
+    return replace(report, persistence_blocker=result)
 
 
 def reboot_and_verify(device, before, source, config, debug, lengths, *, includes, reconnect, expected_backup,
@@ -255,7 +270,7 @@ def find_backup(device, current, data):
 def inspect_report(device, profiles):
     current = device.read()
     report = inspect_snapshot(device, current, profiles)
-    return replace(report, persistence_option=available_persistence_option(device, current))
+    return with_persistence_check(report, device, current)
 
 
 def inspect_snapshot(device, current, profiles):
@@ -307,7 +322,9 @@ def prepare_restore(device):
     if backup is None:
         raise SetupError(message("找不到与当前文件匹配的备份。程序未写入设备。",
                                  "No backup matches the current files. No changes were made to the printer."))
-    return RestorePlan(current, backup, data, available_persistence_option(device, current, data))
+    persistence = check_persistence(device, current, data or b"")
+    option = persistence if isinstance(persistence, PersistenceOption) else None
+    return RestorePlan(current, backup, data, option)
 
 
 def restore(device, progress, *, reconnect=None, profiles=None, disable_persistence=False, expected_persistence=None):
@@ -332,9 +349,8 @@ def restore(device, progress, *, reconnect=None, profiles=None, disable_persiste
                                 message("原送料设置已恢复", "Original feeder settings restored"),
                                 can_apply=can_apply, apply_blocker=apply_blocker,
                                 disable_persistence=disable_persistence)
-    if debug_retained and option is not None:
-        report = replace(report, persistence_option=available_persistence_option(device, plan.current, plan.device_backup))
-    return report
+    verified = replace(backup, debug=backup.debug or debug_retained)
+    return with_persistence_check(report, device, verified, plan.device_backup or b"")
 
 
 def apply(device, profiles, progress, settings=FeedSettings(), *, reconnect=None):
@@ -350,11 +366,11 @@ def apply(device, profiles, progress, settings=FeedSettings(), *, reconnect=None
         report = Report(message("设置未应用", "Settings not applied"), readings(limit, before.lengths),
                         error_message(exc), summary(before, compatible, profiles), "notice",
                         can_apply=None if invalid_input else False, apply_blocker=None if invalid_input else blocker)
-        raise ApplyCheckError(report) from exc
+        raise ApplyCheckError(with_persistence_check(report, device, before)) from exc
     values = readings(settings.limit, (settings.length, settings.length))
     if planned is None:
-        return Report(message("当前值已与目标一致", "Already configured"), values, can_apply=True,
-                      persistence_option=available_persistence_option(device, before))
+        report = Report(message("当前值已与目标一致", "Already configured"), values, can_apply=True)
+        return with_persistence_check(report, device, before)
     source, config = planned.source, planned.config
     original = find_backup(device, before, device.read_backup())
     saved_backup = backup_data(device, before, source, config, original)
@@ -395,5 +411,5 @@ def apply(device, profiles, progress, settings=FeedSettings(), *, reconnect=None
             "已恢复本次应用前的送料设置", "Feeder settings restored to their values before this attempt"))
         raise SetupError(message("{}\n\n{}", "{}\n\n{}", error_message(exc), report.as_message())) from exc
     note = None if device.demo else message("请在 U1 面板逐路试进料。", "Test each feed path from the U1 screen.")
-    return Report(message("设置已应用", "Settings applied"), values, note, can_apply=True,
-                  persistence_option=available_persistence_option(device, verified, saved_backup))
+    report = Report(message("设置已应用", "Settings applied"), values, note, can_apply=True)
+    return with_persistence_check(report, device, verified, saved_backup)
