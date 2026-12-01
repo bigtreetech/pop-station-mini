@@ -1,0 +1,10 @@
+[
+  {
+    "cfg_path": "/home/lava/printer_data/config/printer.cfg",
+    "source_scope": "FilamentFeed.__init__",
+    "source_sha256": "93a67770baf32ecef776903d664cd9b98072714dbe1520cf9b4e87b9d32a74bd",
+    "patched_source_sha256": "a56cdf0ed18287467d3bf2e00bf2427f02fe00e8e24843cf2f4fcb28714d81e7",
+    "config_parser_sha256": "36163852a7f42dc1af1a1166f745456aad66b40cf25a97106ef849e050be97fc",
+    "version": "2.1.2.159_20261110113009"
+  }
+]

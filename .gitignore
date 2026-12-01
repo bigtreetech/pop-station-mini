@@ -1,0 +1,8 @@
+__pycache__/
+.venv/
+*.pyc
+/source/build/
+/source/dist/
+/source/*.spec
+/source/PopStationSetup-*.tar.gz
+/source/development_profiles.json

@@ -1,0 +1,121 @@
+name: Build desktop packages
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+permissions:
+  contents: read
+jobs:
+  build:
+    defaults:
+      run:
+        working-directory: source
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2022
+            package: windows-x64
+            artifact: source/dist/PopStationSetup.exe
+          - runner: macos-15-intel
+            package: macos-intel
+            artifact: source/dist/PopStationSetup-macos-intel.zip
+          - runner: macos-15
+            package: macos-apple-silicon
+            artifact: source/dist/PopStationSetup-macos-apple-silicon.zip
+          - runner: ubuntu-22.04
+            package: linux-x64
+            artifact: source/PopStationSetup-linux-x64.tar.gz
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements.txt 'pyinstaller>=6,<7'
+        if: runner.os != 'macOS'
+        shell: bash
+      - run: python -m unittest discover -s tests -v
+      - name: Build Windows
+        if: runner.os == 'Windows'
+        run: |
+          python -m PyInstaller --windowed --onefile --name PopStationSetup --icon assets/logo.ico --add-data profiles.json:. --add-data assets/logo.png:assets app.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $process = Start-Process -FilePath .\dist\PopStationSetup.exe -ArgumentList '--self-test', '--require-profiles' -PassThru -Wait
+          exit $process.ExitCode
+      - name: Build macOS
+        if: runner.os == 'macOS'
+        run: python build_macos.py
+      - name: Build Linux
+        if: runner.os == 'Linux'
+        run: |
+          python -m PyInstaller --onefile --name PopStationSetup --add-data profiles.json:. --add-data assets/logo.png:assets app.py
+          dist/PopStationSetup --self-test --require-profiles
+          tar -C dist -czf PopStationSetup-linux-x64.tar.gz PopStationSetup
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PopStationSetup-${{ matrix.package }}
+          path: ${{ matrix.artifact }}
+          if-no-files-found: error
+          overwrite: true
+  publish:
+    name: Publish desktop release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    needs: build
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-desktop-${{ github.run_number }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: PopStationSetup-*
+          path: release-assets
+          merge-multiple: true
+      - name: Publish after all four packages are ready
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version="v1.0.$GITHUB_RUN_NUMBER"
+          declare -A packages=(
+            [windows-x64.exe]=PopStationSetup.exe
+            [macos-intel.zip]=PopStationSetup-macos-intel.zip
+            [macos-apple-silicon.zip]=PopStationSetup-macos-apple-silicon.zip
+            [linux-x64.tar.gz]=PopStationSetup-linux-x64.tar.gz
+          )
+          assets=()
+          for package in "${!packages[@]}"; do
+            original="release-assets/${packages[$package]}"
+            asset="release-assets/PopStationSetup-$version-$package"
+            if [[ ! -s "$original" ]]; then
+              echo "::error::Missing release asset: $original"
+              exit 1
+            fi
+            mv -- "$original" "$asset"
+            assets+=("$asset")
+          done
+
+          if draft=$(gh release view "$version" --json isDraft --jq '.isDraft' 2>/dev/null); then
+            if [[ "$draft" == 'false' ]]; then
+              echo "Release $version is already published."
+              exit 0
+            fi
+          else
+            printf -v notes '%s\n\n%s\n\n%s\n' \
+              'Download the portable package for your system. Enable Root Access on your Snapmaker U1 before connecting.' \
+              '请下载对应系统的免安装包。连接前，在 Snapmaker U1 上开启 Root 权限。' \
+              "[English guide](https://github.com/$GH_REPO#readme) · [简体中文](https://github.com/$GH_REPO/blob/master/README.zh-CN.md)"
+            gh release create "$version" --target "$GITHUB_SHA" --title "PopStation mini Setup $version" \
+              --notes "$notes" --draft
+          fi
+
+          gh release upload "$version" "${assets[@]}" --clobber
+          master_sha=$(gh api "repos/$GH_REPO/git/ref/heads/master" --jq '.object.sha')
+          latest=false
+          if [[ "$master_sha" == "$GITHUB_SHA" ]]; then
+            latest=true
+          fi
+          gh release edit "$version" --draft=false --latest="$latest"
